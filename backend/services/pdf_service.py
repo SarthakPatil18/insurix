@@ -5,6 +5,8 @@ from typing import List, Dict, Any, Tuple
 import pymupdf as fitz
 import pdfplumber
 
+from backend.core.config import settings
+from backend.core.errors import ValidationError
 from backend.core.logging_conf import logger
 
 
@@ -26,11 +28,31 @@ def extract_pdf_content(file_bytes: bytes) -> Tuple[List[PDFPageBlock], int, boo
     total_text_chars = 0
     page_count = 0
 
+    probe = fitz.open(stream=file_bytes, filetype="pdf")
+    try:
+        page_count = len(probe)
+    finally:
+        probe.close()
+    if page_count > settings.MAX_PDF_PAGES:
+        raise ValidationError(
+            f"PDF has {page_count} pages, which is over the {settings.MAX_PDF_PAGES} page limit."
+        )
+
+    def _track(text: str) -> None:
+        nonlocal total_text_chars
+        total_text_chars += len(text)
+        if total_text_chars > settings.MAX_EXTRACTED_CHARS:
+            raise ValidationError("This PDF expands to more text than the extractor allows.")
+
     # 1. First pass: extract tables via pdfplumber
     table_ranges_per_page = {}
     try:
         with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
             page_count = len(pdf.pages)
+            if page_count > settings.MAX_PDF_PAGES:
+                raise ValidationError(
+                    f"PDF has {page_count} pages, which is over the {settings.MAX_PDF_PAGES} page limit."
+                )
             for page_idx, page in enumerate(pdf.pages):
                 page_num = page_idx + 1
                 tables = page.extract_tables() or []
@@ -53,7 +75,9 @@ def extract_pdf_content(file_bytes: bytes) -> Tuple[List[PDFPageBlock], int, boo
                                 metadata={"rows": len(rows_text)}
                             )
                         )
-                        total_text_chars += len(table_str)
+                        _track(table_str)
+    except ValidationError:
+        raise
     except Exception as e:
         logger.warning(f"pdfplumber table extraction note: {e}")
 
@@ -71,7 +95,7 @@ def extract_pdf_content(file_bytes: bytes) -> Tuple[List[PDFPageBlock], int, boo
                     kind="prose"
                 )
             )
-            total_text_chars += len(page_text)
+            _track(page_text)
     doc.close()
 
     # Determine if document is scanned (less than 100 characters per page average)

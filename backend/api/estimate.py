@@ -1,7 +1,7 @@
 """Out-of-Pocket Cost Estimation and Treatment Catalogue API Endpoints."""
 
 from typing import List
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from backend.models.schemas import (
     EstimateRequest,
     EstimateResponse,
@@ -13,14 +13,18 @@ from backend.services.cost_service import load_treatments, get_treatment_by_id
 from backend.services.rule_engine import evaluate_scenario
 from backend.services.vector_service import hybrid_search
 from backend.services.uncertainty_service import compute_uncertainty
+from backend.api.deps import enforce_rate_limit, get_session_id
 from backend.api.policy import get_policy_dict
+from backend.core.config import settings
 from backend.core.errors import NotFoundError
+from backend.utils.money import bounded_bill
 
 router = APIRouter(prefix="/api", tags=["estimate"])
 
 
 @router.post("/estimate", response_model=EstimateResponse, summary="Calculate exact out-of-pocket medical estimate")
-async def calculate_estimate(req: EstimateRequest):
+async def calculate_estimate(req: EstimateRequest, session_id: str = Depends(get_session_id)):
+    enforce_rate_limit("estimate", session_id)
     policy = get_policy_dict(req.policy_id)
     if not policy:
         raise NotFoundError(f"Policy '{req.policy_id}' not found.")
@@ -29,7 +33,7 @@ async def calculate_estimate(req: EstimateRequest):
     if not treatment:
         raise NotFoundError(f"Treatment '{req.treatment_id}' not found in medical catalogue.")
 
-    cost = req.cost if (req.cost and req.cost > 0) else treatment.get("average", 50000)
+    cost = bounded_bill(req.cost, int(treatment.get("average", 50000)), settings.MAX_BILL_RUPEES)
     wait_status = "partial" if (req.tenure_months < 24) else "completed"
 
     verdict, verdict_label, estimate, trace = evaluate_scenario(

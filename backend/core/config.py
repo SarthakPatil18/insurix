@@ -35,12 +35,19 @@ class Settings(BaseSettings):
 
     # Security & Limits
     MAX_UPLOAD_BYTES: int = Field(default=10485760, description="10 MB max file upload size")
+    MAX_PDF_PAGES: int = Field(default=80, description="Maximum PDF pages accepted for extraction")
+    MAX_EXTRACTED_CHARS: int = Field(default=1_500_000, description="Maximum characters extracted from one PDF")
+    MAX_BILL_RUPEES: int = Field(default=50_000_000, description="Maximum treatment bill accepted by the estimator")
+    RATE_LIMIT_PER_MINUTE: int = Field(default=30, description="Upload and query requests allowed per session each minute")
     SESSION_TTL: int = Field(default=86400, description="Session time to live in seconds")
     CORS_ORIGINS: List[str] = Field(
         default=[
             "http://localhost:3000",
             "http://127.0.0.1:3000",
-            "https://sarthakpatil18.github.io"
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "https://sarthakpatil18.github.io",
+            "https://insurix-nine.vercel.app",
         ],
         description="Allowed CORS origins"
     )

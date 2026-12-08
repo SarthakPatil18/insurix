@@ -44,8 +44,8 @@ export const PolicyUploadZone: React.FC<PolicyUploadZoneProps> = ({
         if (response.status === 'ready') {
           setUploadState('READY');
           setIngestedStats({
-            pages: response.pages || 42,
-            chunks: response.chunks || 86,
+            pages: response.pages ?? 0,
+            chunks: response.chunks ?? 0,
           });
           onToast && onToast(`✅ Policy "${file.name}" ingested and indexed!`, 'success');
           onUploadSuccess && onUploadSuccess(response);

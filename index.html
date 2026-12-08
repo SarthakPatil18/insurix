@@ -2250,7 +2250,7 @@
             </svg>
             <h3 style="font-size:1.15rem; font-weight:700; margin-bottom:4px;">Drop Policy PDF Here or Click to Browse</h3>
             <p>Supports Star Health, HDFC ERGO, Care, Max Bupa & 50+ insurers</p>
-            <span class="upload-zone-hint">Insurance policy PDFs only • Up to 25MB • Vision OCR Enabled</span>
+            <span class="upload-zone-hint">Insurance policy PDFs only • Up to 10 MB</span>
             <div class="parser-progress-bar" id="hero-parser-progress">
               <div class="parser-progress-fill" id="hero-parser-fill"></div>
             </div>
@@ -2565,7 +2565,7 @@
             </p>
             <div class="step-pill-list">
               <span class="tech-pill">50+ Insurers</span>
-              <span class="tech-pill">25MB Limit</span>
+              <span class="tech-pill">10 MB Limit</span>
               <span class="tech-pill">Client-side Encryption</span>
             </div>
           </div>
@@ -3764,12 +3764,16 @@
 
     function validatePolicyFile(file) {
       return new Promise((resolve) => {
+        if (file.size > 10 * 1024 * 1024) {
+          resolve({ valid: false, reason: 'This file is over the 10 MB limit.' });
+          return;
+        }
         // -- 1. File type check --
         const ext = file.name.split('.').pop().toLowerCase();
         if (ext !== 'pdf' && file.type !== 'application/pdf') {
           resolve({
             valid: false,
-            reason: `Only PDF files are accepted — you uploaded a <strong>.${ext.toUpperCase()}</strong> file. Export your policy as a PDF and try again.`
+            reason: `Only PDF files are accepted. You uploaded a .${ext} file. Export the policy as a PDF and try again.`
           });
           return;
         }
@@ -3793,7 +3797,7 @@
           } else {
             resolve({
               valid: false,
-              reason: `We couldn't verify this as a health insurance policy document.<br><small style="opacity:.7;">Detected ${hits.length} of ${MIN_KEYWORD_HITS} required policy terms. Please upload your official insurer-issued policy PDF.</small>`
+              reason: `This file does not look like a health insurance policy. Detected ${hits.length} of ${MIN_KEYWORD_HITS} required policy terms.`
             });
           }
         };
@@ -3806,67 +3810,96 @@
 
     async function validateAndUpload(file) {
       const zones = document.querySelectorAll('.upload-zone');
-
-      // -- Show scanning state --
-      zones.forEach(zone => {
-        zone.classList.add('processing');
-        zone.innerHTML = `
-          <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-            <div style="width:28px;height:28px;border:4px solid var(--black);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
-            <strong>Validating document…</strong>
-            <span style="font-size:0.75rem;opacity:.7;">Checking for policy terms &amp; PDF integrity</span>
-          </div>
-        `;
-      });
-
-      const result = await validatePolicyFile(file);
-
-      if (!result.valid) {
-        // -- REJECTION STATE --
+      const paint = (title, detail, opts) => {
+        opts = opts || {};
         zones.forEach(zone => {
-          zone.classList.remove('processing');
-          zone.innerHTML = `
-            <div style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;">
-              <div style="width:48px;height:48px;border-radius:50%;background:var(--accent);border:3px solid var(--black);display:flex;align-items:center;justify-content:center;font-size:1.4rem;color:#fff;">✗</div>
-              <strong style="font-size:1rem;">Document Rejected</strong>
-              <p style="font-size:0.8rem;line-height:1.5;max-width:280px;margin:0;">${result.reason}</p>
-              <button
-                onclick="resetUploadZones()"
-                style="margin-top:4px;padding:8px 20px;font-family:inherit;font-size:0.8rem;font-weight:700;cursor:pointer;border:2.5px solid var(--black);border-radius:4px;background:var(--surface);box-shadow:3px 3px 0 var(--black);transition:all .15s;letter-spacing:.03em;"
-                onmouseover="this.style.transform='translate(-2px,-2px)';this.style.boxShadow='5px 5px 0 var(--black)';"
-                onmouseout="this.style.transform='';this.style.boxShadow='3px 3px 0 var(--black)';"
-              >↩ Try Another File</button>
-            </div>
-          `;
+          zone.classList.toggle('processing', !!opts.processing);
+          while (zone.firstChild) zone.removeChild(zone.firstChild);
+          const wrap = document.createElement('div');
+          wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;';
+          if (opts.spinner) {
+            const spin = document.createElement('div');
+            spin.setAttribute('aria-hidden', 'true');
+            spin.style.cssText = 'width:28px;height:28px;border:4px solid var(--black);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite;';
+            wrap.appendChild(spin);
+          }
+          const strong = document.createElement('strong');
+          strong.style.fontSize = '1rem';
+          strong.textContent = title;
+          wrap.appendChild(strong);
+          if (detail) {
+            const note = document.createElement('p');
+            note.style.cssText = 'font-size:0.8rem;line-height:1.5;max-width:280px;margin:0;';
+            note.textContent = detail;
+            wrap.appendChild(note);
+          }
+          if (opts.retry) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = 'Try another file';
+            btn.style.cssText = 'margin-top:4px;padding:8px 20px;font-family:inherit;font-size:0.8rem;font-weight:700;cursor:pointer;border:2.5px solid var(--black);border-radius:4px;background:var(--surface);box-shadow:3px 3px 0 var(--black);';
+            btn.addEventListener('click', (event) => {
+              event.stopPropagation();
+              resetUploadZones();
+            });
+            wrap.appendChild(btn);
+          }
+          zone.appendChild(wrap);
         });
-        showToast('❌ Not a valid policy document — please upload an insurance PDF.');
+      };
+
+      paint('Validating document…', 'Checking the PDF header and policy terms.', { processing: true, spinner: true });
+      const result = await validatePolicyFile(file);
+      if (!result.valid) {
+        paint('Document rejected', result.reason || 'This file is not a policy PDF.', { retry: true });
+        showToast('Not a valid policy document. Upload an insurance PDF.');
         return;
       }
 
-      // -- ACCEPTED: show analysis progress then navigate --
-      const filename = file.name;
-      zones.forEach(zone => {
-        zone.innerHTML = `
-          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
-            <div style="width:28px;height:28px;border:4px solid var(--black);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
-            <strong>Analyzing ${filename}…</strong>
-            <span style="font-size:0.75rem;opacity:.7;">Extracting OCR clauses &amp; table sub-limits…</span>
-          </div>
-        `;
-      });
+      const label = String(file.name || 'policy.pdf').slice(0, 80);
+      if (!isBackendOnline) {
+        paint('Checked locally only', label + ' passed local checks. The parsing server is offline, so no clauses were indexed.', { retry: true });
+        showToast('Parsing server is offline. This PDF was not indexed.');
+        return;
+      }
 
-      setTimeout(() => {
-        zones.forEach(zone => {
-          zone.classList.remove('processing');
-          zone.innerHTML = `
-            <svg class="upload-icon" style="width:36px;height:36px;margin-bottom:6px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            <div style="font-size:0.95rem;font-weight:700;">${filename} Ingested!</div>
-            <div style="font-size:0.75rem;">42 Clauses extracted • Ready to query</div>
-          `;
-        });
-        showToast(`✅ Policy "${filename}" parsed successfully!`);
-        navigateTo('demo');
-      }, 1600);
+      paint('Sending ' + label, 'The server is reading this PDF.', { processing: true, spinner: true });
+      try {
+        const body = new FormData();
+        body.append('file', file);
+        const ctrl = new AbortController();
+        const timeout = setTimeout(() => ctrl.abort(), 20000);
+        let res;
+        try {
+          res = await fetch(documentUploadUrl(), {
+            method: 'POST',
+            body,
+            credentials: 'include',
+            signal: ctrl.signal
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+        let payload = null;
+        try { payload = await res.json(); } catch (parseErr) { payload = null; }
+        if (!res.ok) {
+          const msg = (payload && payload.error && payload.error.message) || 'The server rejected this PDF.';
+          paint('Document rejected', msg, { retry: true });
+          showToast(msg);
+          return;
+        }
+        const pages = Number(payload && payload.pages) || 0;
+        const chunks = Number(payload && payload.chunks) || 0;
+        const degraded = payload && Array.isArray(payload.degraded) && payload.degraded.length
+          ? ' Some steps were degraded: ' + payload.degraded.join(', ') + '.'
+          : '';
+        const detail = pages + ' pages, ' + chunks + ' clauses indexed.' + degraded;
+        paint(label + ' indexed', detail);
+        showToast(label + ' indexed. ' + detail);
+      } catch (err) {
+        paint('Upload failed', 'The parsing server did not finish. Nothing was indexed.', { retry: true });
+        showToast('Upload failed. Nothing was indexed.');
+      }
     }
 
     function resetUploadZones() {
@@ -3911,7 +3944,7 @@
         const timeout = setTimeout(() => ctrl.abort(), 1200);
         let res;
         try {
-          res = await fetch(backendHealthUrl(), { signal: ctrl.signal, cache: 'no-store' });
+          res = await fetch(backendHealthUrl(), { signal: ctrl.signal, cache: 'no-store', credentials: 'include' });
         } finally {
           clearTimeout(timeout);
         }
@@ -3972,6 +4005,13 @@
       probeBackend();
     }
 
+
+    function documentUploadUrl() {
+      const port = '8123';
+      if (location.protocol === 'file:') return `http://localhost:${port}/api/documents/upload`;
+      return `${location.origin.replace(/:\d+$/,'')}:${port}/api/documents/upload`;
+    }
+
     function queryUrl() {
       const port = '8123';
       if (location.protocol === 'file:') return `http://localhost:${port}/api/query`;
@@ -4018,6 +4058,7 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ question, policy_id: currentPolicy.id }),
+                credentials: 'include',
                 signal: ctrl.signal
               });
             } finally {
@@ -4281,12 +4322,11 @@
     function escapeJsInHtmlAttr(str) {
       if (str === null || str === undefined) return '';
       return String(str)
-        .replace(/\/g, '\\')
-        .replace(/
-/g, '\n')
-        .replace(//g, '\r')
-        .replace(/	/g, '\t')
-        .replace(/'/g, "\'")
+        .replace(/\\/g, '\\\\')
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r')
+        .replace(/\t/g, '\\t')
+        .replace(/'/g, "\\'")
         .replace(/&/g, '&amp;')
         .replace(/"/g, '&quot;');
     }
@@ -4575,10 +4615,10 @@ Co-payment: ${currentPolicy.co_payment}`
 
       const toast = document.createElement('div');
       toast.className = 'toast-box';
-      toast.innerHTML = `
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-        <span>${message}</span>
-      `;
+      toast.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+      const toastText = document.createElement('span');
+      toastText.textContent = message == null ? '' : String(message);
+      toast.appendChild(toastText);
       document.body.appendChild(toast);
 
       setTimeout(() => {

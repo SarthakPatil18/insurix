@@ -45,6 +45,16 @@ class PayloadTooLargeError(InsurixError):
         super().__init__(code="PAYLOAD_TOO_LARGE", message=message, status_code=413, details=details)
 
 
+class ForbiddenError(InsurixError):
+    def __init__(self, message: str, details: Optional[Any] = None):
+        super().__init__(code="FORBIDDEN", message=message, status_code=403, details=details)
+
+
+class RateLimitError(InsurixError):
+    def __init__(self, message: str = "Too many requests. Wait a minute and try again.", details: Optional[Any] = None):
+        super().__init__(code="RATE_LIMIT", message=message, status_code=429, details=details)
+
+
 class UnsupportedMediaError(InsurixError):
     def __init__(self, message: str = "Only PDF documents (%PDF header) are accepted", details: Optional[Any] = None):
         super().__init__(code="UNSUPPORTED_MEDIA", message=message, status_code=415, details=details)
