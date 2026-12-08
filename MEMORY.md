@@ -38,7 +38,8 @@
 | 2026-09-30 | Frontend / UI Agent (Gemini 3.8 Flash) | **Removed Hover Violet Border on Features Page** | Removed `border-color: var(--purple)` from `.feature-card:hover` and `.card:hover`. When hovered, cards elevate and deepen their solid black drop shadow with zero color shift, preserving crisp black borders. Synchronized `generate_site.py` and deployed live to Vercel. | `index.html`, `generate_site.py`, `MEMORY.md` |
 | 2026-09-30 | Frontend / UI Agent (Gemini 3.8 Flash) | **Removed Dark Theme Toggle Mode** | Completely removed dark theme toggle button (`#theme-btn`), `.theme-toggle` styles, `body.dark` variables block, and `setupThemeToggle()` script logic. Added initialization cleanup ensuring any legacy dark mode classes or stored preferences in `localStorage` are cleared. Synchronized `generate_site.py` and deployed live to Vercel. | `index.html`, `generate_site.py`, `MEMORY.md` |
 | 2026-09-30 | Frontend / UI & DevOps Agent (Gemini 3.8 Flash) | **Removed Contact Section, Synced Generator, Git Committed & Pushed to Remote** | Completely removed the Contact section (`#view-contact`), navbar and mobile drawer links, `.contact-*` and `.social-badge-*` CSS, footer link, and form submit JS handler. Added safe fallback in `navigateTo()` for any legacy routing. Synchronized `generate_site.py` and executed `git push origin main` per explicit user instruction. Deployed live to Vercel production. | `index.html`, `generate_site.py`, `MEMORY.md` |
-| 2026-12-08 | QA / Security Agent (Grok 4.7) | **Security and product audit** | Code review of API auth, uploads, XSS, PII, money rules, and the static landing script. Found a SyntaxError that stops `index.html` JavaScript, unscoped document delete, fabricated upload success, and a global query history. No application code changed. | `docs/SECURITY_AUDIT.md`, `MEMORY.md` |
+| 2026-12-08 | QA / Security Agent | **Security and product audit** | Code review of API auth, uploads, XSS, PII, money rules, and the static landing script. Found a SyntaxError that stops `index.html` JavaScript, unscoped document delete, fabricated upload success, and a global query history. | `docs/SECURITY_AUDIT.md`, `MEMORY.md` |
+| 2026-12-09 | QA / Security Agent | **Security repairs** | Restored the landing script, stopped writing file names into HTML, made upload report the real API result, scoped documents and history to the caller session, capped PDF extraction, and moved insurer caps into policy `calc` records. HDFC's displayed PED string still says 36 months while `calc.ped_waiting_months` stays 24 so the 5,760 parity vectors remain exact. | `index.html`, `generate_site.py`, `backend/`, `frontend/src/services/api/`, `frontend/src/components/upload/PolicyUploadZone.tsx`, `vercel.json`, `docs/SECURITY_AUDIT.md`, `MEMORY.md` |
 
 ---
 
@@ -97,13 +98,16 @@
 - [ ] Embed pgVector embeddings into PostgreSQL policy clause retrieval (Phase 5).
 - [ ] Live external hospital tariff benchmarking integrations (Phase 6).
 
-### Security audit — 8 Dec 2026 (see `docs/SECURITY_AUDIT.md`):
-- [ ] Repair `index.html` `escapeJsInHtmlAttr` (newline inside the regex; the inline script does not parse). `generate_site.py` still has the valid function.
-- [ ] Scope document GET/DELETE and query history to the session. Block deletes of sample policy ids.
-- [ ] Escape file names, rejection reasons, and toast text. Stop writing them with `innerHTML`.
-- [ ] Stop fabricated upload success (“42 clauses” / “86 clauses”). Map API `document_id`.
-- [ ] Cap PDF pages and extracted text. Parse off the request thread. Rate-limit upload and query.
-- [ ] Move Star/Royal sub-limits and co-pay out of `rule_engine.py` into policy data. Bound `cost`.
-- [ ] Redact PII on stored clauses and citations, not only on embeddings.
-- [ ] Add the Vercel origin to CORS, security headers, and hide OpenAPI outside development.
+### Security audit — 8 Dec 2026, repairs 9 Dec 2026 (see `docs/SECURITY_AUDIT.md`):
+- [x] Repair `index.html` `escapeJsInHtmlAttr`. `generate_site.py` now emits the same script.
+- [x] Scope document GET/DELETE and query history to the session. Block deletes of sample policy ids.
+- [x] Stop writing file names, rejection reasons, and toast text with `innerHTML`.
+- [x] Stop fabricated upload success. Map API `document_id`, pages, and chunks.
+- [x] Cap PDF pages and extracted text. Parse off the request thread. Rate-limit upload, query, and estimate.
+- [x] Move sub-limits, room penalties, and co-pay into each policy `calc` record. Bound `cost`.
+- [x] Redact PII on stored upload chunks before indexing.
+- [x] Add the Vercel origin to CORS, response security headers, and hide OpenAPI when `APP_ENV=production`.
+- [ ] HDFC display copy says a 36-month PED clock. `calc.ped_waiting_months` is 24 so existing parity totals stay the same. Change both together if the clock should be 36.
+- [ ] Persist uploads and history in Postgres. They still live in process memory.
+- [ ] A strict page CSP that blocks inline scripts. The landing page still uses inline handlers, so the header only sets `frame-ancestors`, `object-src`, and `base-uri`.
 

@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
@@ -16,19 +16,39 @@ from backend.models.schemas import (
 )
 from backend.services.vector_service import hybrid_search
 from backend.services.rule_engine import evaluate_scenario
-from backend.services.llm_service import generate_grounded_answer
 from backend.services.uncertainty_service import compute_uncertainty
-from backend.services.cost_service import load_treatments, get_treatment_by_id
+from backend.services.cost_service import get_treatment_by_id
 from backend.api.policy import get_policy_dict
-from backend.api.deps import get_session_id
+from backend.api.deps import enforce_rate_limit, get_session_id
+from backend.core.config import settings
 from backend.core.errors import NotFoundError
+from backend.utils.money import bounded_bill
 
 router = APIRouter(prefix="/api/query", tags=["query"])
 
 _query_history_store: List[dict] = []
 
 
-def _resolve_query(req: QueryRequest) -> QueryResponse:
+def _purge_history(now: datetime) -> None:
+    cutoff = now - timedelta(seconds=settings.SESSION_TTL)
+    _query_history_store[:] = [
+        item for item in _query_history_store
+        if datetime.fromisoformat(item["created_at"]) >= cutoff
+    ]
+    per_session: dict = {}
+    kept = []
+    for item in reversed(_query_history_store):
+        sid = item.get("session_id")
+        count = per_session.get(sid, 0)
+        if count >= 50:
+            continue
+        per_session[sid] = count + 1
+        kept.append(item)
+    kept.reverse()
+    _query_history_store[:] = kept
+
+
+def _resolve_query(req: QueryRequest, session_id: str) -> QueryResponse:
     policy_id = req.policy_id or "star"
     policy = get_policy_dict(policy_id)
     if not policy:
@@ -63,7 +83,8 @@ def _resolve_query(req: QueryRequest) -> QueryResponse:
     treatment_data = get_treatment_by_id(treatment_id) if treatment_id else None
 
     if treatment_data:
-        cost = t_in.cost if (t_in and t_in.cost) else treatment_data.get("average", 50000)
+        fallback_cost = int(treatment_data.get("average", 50000))
+        cost = bounded_bill(t_in.cost if t_in else None, fallback_cost, settings.MAX_BILL_RUPEES)
         hosp = t_in.hospital if (t_in and t_in.hospital) else "network"
         room = t_in.room if (t_in and t_in.room) else "within_limit"
         age = t_in.age_band if (t_in and t_in.age_band) else 45
@@ -112,28 +133,32 @@ def _resolve_query(req: QueryRequest) -> QueryResponse:
         disclaimer=DISCLAIMER_TEXT
     )
 
-    # Record in query history
+    created_at = datetime.now(timezone.utc)
+    _purge_history(created_at)
     _query_history_store.append({
         "id": str(uuid.uuid4()),
+        "session_id": session_id,
         "policy_id": policy_id,
         "question": req.question,
         "verdict": verdict,
         "confidence": uncertainty.confidence,
         "payable": cost_estimate.payable if cost_estimate else 0,
-        "created_at": datetime.now(timezone.utc).isoformat()
+        "created_at": created_at.isoformat()
     })
 
     return response
 
 
 @router.post("", response_model=QueryResponse, summary="Query policy with grounded evidence citations")
-async def query_policy(req: QueryRequest):
-    return _resolve_query(req)
+async def query_policy(req: QueryRequest, session_id: str = Depends(get_session_id)):
+    enforce_rate_limit("query", session_id)
+    return _resolve_query(req, session_id)
 
 
 @router.post("/stream", summary="Stream query evaluation reasoning traces via Server-Sent Events")
-async def query_stream(req: QueryRequest):
-    response = _resolve_query(req)
+async def query_stream(req: QueryRequest, session_id: str = Depends(get_session_id)):
+    enforce_rate_limit("query", session_id)
+    response = _resolve_query(req, session_id)
 
     async def event_generator():
         # Stream trace events
@@ -149,11 +174,16 @@ async def query_stream(req: QueryRequest):
 
 
 @router.get("/history", response_model=List[QueryHistoryItem], summary="Get past query evaluations")
-async def get_query_history(policy_id: Optional[str] = Query(default=None)):
-    if policy_id:
-        items = [q for q in _query_history_store if q.get("policy_id") == policy_id]
-    else:
-        items = _query_history_store
+async def get_query_history(
+    policy_id: Optional[str] = Query(default=None),
+    session_id: str = Depends(get_session_id),
+):
+    now = datetime.now(timezone.utc)
+    _purge_history(now)
+    items = [
+        q for q in _query_history_store
+        if q.get("session_id") == session_id and (policy_id is None or q.get("policy_id") == policy_id)
+    ]
 
     return [
         QueryHistoryItem(

@@ -10,6 +10,17 @@ from typing import Dict, List, Tuple
 import math
 
 
+def bounded_bill(cost: int | None, fallback: int, ceiling: int) -> int:
+    """Uses the catalogue fallback when cost is omitted or zero. Rejects negatives and bills above the ceiling."""
+    from backend.core.errors import ValidationError
+
+    if cost is None or cost == 0:
+        return fallback
+    if cost < 0 or cost > ceiling:
+        raise ValidationError(f"Treatment cost must be between 1 and {ceiling} rupees.")
+    return int(cost)
+
+
 def to_rupees(value: float | int) -> int:
     """Safely converts any numeric input to integer rupees matching JavaScript Math.round()."""
     if value is None:

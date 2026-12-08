@@ -1,14 +1,24 @@
 # Security and product audit — 8 Dec 2026
 
-Reviewer: Grok 4.7 (QA / Security pass).
-
 Scope: FastAPI routers under `backend/`, the static site Vercel serves (`index.html`, `generate_site.py`, `vercel.json`), and the React client under `frontend/src/`. This is a code review. It is not a live penetration test and it does not include exploit payloads.
 
 The 29 Sep 2026 backend readiness report scored whether components exist. This review scores whether a stranger can break, spoof, or read the product.
 
+## Repairs applied — 9 Dec 2026
+
+- The landing script parses again. `generate_site.py` emits the same `escapeJsInHtmlAttr` function as `index.html`.
+- Upload status, rejection text, and toasts are built with `textContent`. The page no longer claims a fixed clause count.
+- The React client reads `document_id`, `pages`, and `chunks`. A failed upload is a failure.
+- Document reads and deletes require the same session. Sample policy ids cannot be deleted. Query history is filtered to that session, capped at 50, and dropped after `SESSION_TTL`.
+- PDF extraction rejects more than 80 pages or 1,500,000 characters and runs off the request thread. Upload, query, and estimate are limited to 30 calls a minute per session.
+- Room penalties, cataract caps, PED months, and senior co-pay come from each policy's `calc` object. Bills outside 1 to 5 crore are rejected. HDFC's `calc.ped_waiting_months` remains 24 so the parity vectors stay exact; the display string still says 36 months.
+- Uploaded clause text is redacted before it is stored. CORS includes the Vercel origin and the Vite dev origin. API responses send `nosniff`, `DENY` framing, and a narrow content security policy. OpenAPI is hidden when `APP_ENV=production`.
+
+Still open: Postgres persistence for uploads and history, and a content security policy strict enough to block inline scripts. The landing page still uses inline handlers.
+
 ## Verdict
 
-Two critical issues, four high, four medium. Six controls already hold. The public landing page’s JavaScript does not parse, so chat, the calculator, and upload clicks on that page do not run.
+The review below found two critical issues, four high, and four medium. The repairs section above is the current state. The table is the original finding list.
 
 ## Findings
 

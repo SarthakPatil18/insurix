@@ -35,11 +35,15 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    public_docs = settings.APP_ENV != "production"
     app = FastAPI(
         title="Insurix Health Insurance Intelligence API",
         version="2.0.0",
         description="Deterministic policy clause retrieval, deduction calculation, and evidence grounding engine.",
-        lifespan=lifespan
+        lifespan=lifespan,
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
     )
 
     # 1. CORS Middleware
@@ -60,6 +64,10 @@ def create_app() -> FastAPI:
         duration_ms = round((time.time() - start_time) * 1000, 2)
         response.headers["x-request-id"] = req_id
         response.headers["x-response-time"] = f"{duration_ms}ms"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
         return response
 
     # 3. Global Exception Handlers

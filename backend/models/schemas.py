@@ -61,18 +61,18 @@ class LLMInfo(BaseModel):
 class TreatmentScenarioInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: Optional[str] = None
-    cost: Optional[int] = None
+    cost: Optional[int] = Field(default=None, ge=0, le=50_000_000)
     days: Optional[int] = 1
     hospital: Optional[Literal["network", "non_network"]] = "network"
     room: Optional[Literal["within_limit", "exceeds_deluxe", "suite"]] = "within_limit"
-    age_band: Optional[int] = 45
+    age_band: Optional[int] = Field(default=45, ge=0, le=120)
     ped: Optional[bool] = False
-    tenure_months: Optional[int] = 36
+    tenure_months: Optional[int] = Field(default=36, ge=0, le=1200)
 
 
 class QueryRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    question: str
+    question: str = Field(min_length=1, max_length=2000)
     policy_id: Optional[str] = "star"
     treatment: Optional[TreatmentScenarioInput] = None
 
@@ -126,13 +126,13 @@ class EstimateRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     policy_id: str = "star"
     treatment_id: str
-    cost: Optional[int] = None
+    cost: Optional[int] = Field(default=None, ge=0, le=50_000_000)
     days: Optional[int] = 1
     hospital: Optional[Literal["network", "non_network"]] = "network"
     room: Optional[Literal["within_limit", "exceeds_deluxe", "suite"]] = "within_limit"
-    age_band: Optional[int] = 45
+    age_band: Optional[int] = Field(default=45, ge=0, le=120)
     ped: Optional[bool] = False
-    tenure_months: Optional[int] = 36
+    tenure_months: Optional[int] = Field(default=36, ge=0, le=1200)
 
 
 class EstimateResponse(BaseModel):

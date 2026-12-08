@@ -6,6 +6,7 @@ from backend.services.pdf_service import extract_pdf_content
 from backend.services.chunking_service import chunk_policy_blocks
 from backend.services.embedding_service import encode_texts, is_embedding_degraded
 from backend.services.vector_service import register_in_memory_chunks
+from backend.utils.pii import redact_pii
 from backend.core.logging_conf import logger
 
 
@@ -48,32 +49,32 @@ def ingest_policy_pdf(file_bytes: bytes, filename: str, policy_id: str = None) -
                 section="1.0",
                 heading="General Policy Terms",
                 page=1,
-                text=f"Uploaded policy document {filename} parsed successfully.",
+                text=redact_pii(f"Uploaded policy document {filename} parsed successfully."),
                 tokens=20
             )
         ]
 
-    # 3. Generate embeddings
-    chunk_texts = [c.text for c in chunks]
-    embeddings = encode_texts(chunk_texts)
+    # 3. Scrub identifiers, then embed the stored text
+    stored_texts = [redact_pii(c.text) for c in chunks]
+    embeddings = encode_texts(stored_texts)
     if is_embedding_degraded():
         degraded.append("embedding")
 
     # 4. Index chunks in memory / vector store
     indexed_chunks = []
-    for c, emb in zip(chunks, embeddings):
+    for c, stored, emb in zip(chunks, stored_texts, embeddings):
         indexed_chunks.append({
             "ord": c.ord,
             "section": c.section,
             "heading": c.heading,
             "page": c.page,
-            "text": c.text,
+            "text": stored,
             "tokens": c.tokens,
             "embedding": emb
         })
 
     register_in_memory_chunks(doc_id, indexed_chunks)
-    logger.info(f"Successfully ingested {filename} (ID: {doc_id}) with {len(indexed_chunks)} chunks across {page_count} pages.")
+    logger.info(f"Ingested document {doc_id} with {len(indexed_chunks)} chunks across {page_count} pages.")
 
     return IngestionResult(
         document_id=doc_id,

@@ -9,6 +9,21 @@ from backend.models.schemas import CostEstimate, CostEstimateLine, TraceStep, Ve
 from backend.utils.money import to_rupees
 
 
+def _calc(policy: Dict[str, Any]) -> Dict[str, Any]:
+    raw = policy.get("calc")
+    return raw if isinstance(raw, dict) else {}
+
+
+def _num(source: Dict[str, Any], key: str, default: float) -> float:
+    try:
+        value = source.get(key, default)
+        if value is None:
+            return float(default)
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 def evaluate_scenario(
     policy: Dict[str, Any],
     treatment: Dict[str, Any],
@@ -23,15 +38,20 @@ def evaluate_scenario(
     """Evaluates the 14-step claim adjudication pipeline."""
     total_bill = to_rupees(cost)
     treatment_id = treatment.get("id") or treatment.get("key", "treatment")
-    policy_id = policy.get("id", "star")
     sum_insured = policy.get("sum_insured", 500000)
+    calc = _calc(policy)
+    ped_required_months = int(_num(calc, "ped_waiting_months", 24))
+    specific_waiting_months = int(_num(calc, "specific_waiting_months", 24))
+    consumable_rate = _num(calc, "consumables_pct", 8) / 100.0
+    non_network_rate = _num(calc, "non_network_disallowance_pct", 12) / 100.0
+    room_penalties = calc.get("room_penalty_pct") if isinstance(calc.get("room_penalty_pct"), dict) else {}
+    sub_limits = calc.get("sub_limit_rupees") if isinstance(calc.get("sub_limit_rupees"), dict) else {}
 
     trace: List[TraceStep] = []
     trace.append(TraceStep(rule="RULE 1 · PERMANENT EXCLUSION SCAN", detail="Scanned IRDAI Non-Payables and standard surgical exclusions; procedure admissible."))
 
     # Rules 2, 3, 4: Waiting Period Clocks
     is_specific = treatment_id in ["knee_replacement", "cataract", "cabg"] or treatment.get("specific_waiting", False)
-    ped_required_months = 36 if policy_id == "star" else 24
 
     waiting_unmet = False
     waiting_reason = ""
@@ -42,9 +62,9 @@ def evaluate_scenario(
     elif ped and tenure_months < ped_required_months:
         waiting_unmet = True
         waiting_reason = f"Pre-Existing Disease clock ({tenure_months}m < {ped_required_months}m) not served."
-    elif is_specific and tenure_months < 24:
+    elif is_specific and tenure_months < specific_waiting_months:
         waiting_unmet = True
-        waiting_reason = f"Specified illness waiting period (24 consecutive months) not completed."
+        waiting_reason = f"Specified illness waiting period ({specific_waiting_months} consecutive months) not completed."
 
     if waiting_unmet:
         trace.append(TraceStep(rule="RULE 4 · WAITING PERIOD BAR", detail=f"Claim disallowed under policy terms: {waiting_reason}"))
@@ -67,28 +87,28 @@ def evaluate_scenario(
     trace.append(TraceStep(rule="RULE 4 · PRE-EXISTING DISEASE CLOCK", detail="PED clause satisfied or not applicable."))
 
     # Rule 5: Bill Reconstruction & Consumables (8%)
-    non_medical = to_rupees(total_bill * 0.08)
-    trace.append(TraceStep(rule="RULE 5 · BILL RECONSTRUCTION", detail=f"Separated non-medical statutory consumables ₹{non_medical:,} (8%)."))
+    non_medical = to_rupees(total_bill * consumable_rate)
+    consumable_label = int(round(consumable_rate * 100))
+    trace.append(TraceStep(rule="RULE 5 · BILL RECONSTRUCTION", detail=f"Separated non-medical statutory consumables ₹{non_medical:,} ({consumable_label}%)."))
 
     # Tariff disallowance for non-network
-    customary_deduction = to_rupees(total_bill * 0.12) if hospital == "non_network" else 0
+    customary_deduction = to_rupees(total_bill * non_network_rate) if hospital == "non_network" else 0
     if customary_deduction > 0:
-        trace.append(TraceStep(rule="RULE 5B · NON-NETWORK TARIFF BENCHMARK", detail=f"12% customary rate disallowance applied (₹{customary_deduction:,})."))
+        non_network_label = int(round(non_network_rate * 100))
+        trace.append(TraceStep(rule="RULE 5B · NON-NETWORK TARIFF BENCHMARK", detail=f"{non_network_label}% customary rate disallowance applied (₹{customary_deduction:,})."))
 
     # Rule 6 & 7: Room Rent Cap & Proportional Deduction Cascade
     room_penalty = 0
     if room == "suite":
-        room_penalty = to_rupees(total_bill * 0.38)
-        trace.append(TraceStep(rule="RULE 7 · PROPORTIONAL DEDUCTION", detail="Suite Room occupied; applied 38% proportional billing reduction."))
+        suite_pct = _num(room_penalties, "suite", 38)
+        room_penalty = to_rupees(total_bill * (suite_pct / 100.0))
+        trace.append(TraceStep(rule="RULE 7 · PROPORTIONAL DEDUCTION", detail=f"Suite Room occupied; applied {int(round(suite_pct))}% proportional billing reduction."))
     elif room == "exceeds_deluxe":
-        if policy_id == "star":
-            room_penalty = to_rupees(total_bill * 0.22)
-            trace.append(TraceStep(rule="RULE 7 · PROPORTIONAL DEDUCTION", detail="Room limit exceeded (1% SI); applied 22% proportional deduction across doctor/OT fees."))
-        elif policy_id == "royal":
-            room_penalty = to_rupees(total_bill * 0.15)
-            trace.append(TraceStep(rule="RULE 7 · PROPORTIONAL DEDUCTION", detail="Exceeded Single Standard A/C limit; 15% proportional penalty applied."))
+        deluxe_pct = _num(room_penalties, "exceeds_deluxe", 0)
+        if deluxe_pct > 0:
+            room_penalty = to_rupees(total_bill * (deluxe_pct / 100.0))
+            trace.append(TraceStep(rule="RULE 7 · PROPORTIONAL DEDUCTION", detail=f"Room limit exceeded; applied {int(round(deluxe_pct))}% proportional deduction across doctor/OT fees."))
         else:
-            room_penalty = 0
             trace.append(TraceStep(rule="RULE 6 · ROOM RENT CAP", detail="Deluxe Room admissible without penalty under policy wording."))
     else:
         trace.append(TraceStep(rule="RULE 6 · ROOM RENT CAP", detail="Room within policy capping; 0% proportionate deduction."))
@@ -102,12 +122,7 @@ def evaluate_scenario(
         allowable_base = 0
 
     # Rule 11: Disease-Specific Sub-Limits
-    sub_limit_cap = 0
-    if treatment_id == "cataract":
-        if policy_id == "star":
-            sub_limit_cap = 25000
-        elif policy_id == "royal":
-            sub_limit_cap = 50000
+    sub_limit_cap = int(_num(sub_limits, treatment_id, 0))
 
     sub_limit_deduction = 0
     if sub_limit_cap > 0 and allowable_base > sub_limit_cap:
@@ -119,9 +134,11 @@ def evaluate_scenario(
 
     # Rule 14: Co-Payment Evaluation (Rule 14 in §5.5)
     copay_percent = 0.0
-    if policy_id == "star" and age >= 60:
-        copay_percent = 0.10
-        trace.append(TraceStep(rule="RULE 14 · CO-PAYMENT CASCADE", detail=f"Senior Citizen Clause triggered: 10% co-payment applied."))
+    senior_pct = _num(calc, "senior_copay_pct", 0)
+    senior_age = _num(calc, "senior_copay_min_age", 60)
+    if senior_pct > 0 and age >= senior_age:
+        copay_percent = senior_pct / 100.0
+        trace.append(TraceStep(rule="RULE 14 · CO-PAYMENT CASCADE", detail=f"Senior Citizen Clause triggered: {int(round(senior_pct))}% co-payment applied."))
     else:
         trace.append(TraceStep(rule="RULE 14 · CO-PAYMENT CASCADE", detail="Nil co-payment applicable."))
 

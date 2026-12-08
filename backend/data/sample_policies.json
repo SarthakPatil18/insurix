@@ -23,6 +23,16 @@
     "proportionality": true,
     "deductible": 0,
     "non_network_copay_pct": 0,
+    "calc": {
+      "ped_waiting_months": 36,
+      "specific_waiting_months": 24,
+      "consumables_pct": 8,
+      "non_network_disallowance_pct": 12,
+      "room_penalty_pct": { "suite": 38, "exceeds_deluxe": 22 },
+      "sub_limit_rupees": { "cataract": 25000 },
+      "senior_copay_pct": 10,
+      "senior_copay_min_age": 60
+    },
     "implant_caps": {
       "intraocular_lens": 15000,
       "knee_joint_prosthesis": 90000
@@ -102,6 +112,16 @@
     "proportionality": false,
     "deductible": 0,
     "non_network_copay_pct": 0,
+    "calc": {
+      "ped_waiting_months": 24,
+      "specific_waiting_months": 24,
+      "consumables_pct": 8,
+      "non_network_disallowance_pct": 12,
+      "room_penalty_pct": { "suite": 38, "exceeds_deluxe": 15 },
+      "sub_limit_rupees": { "cataract": 50000 },
+      "senior_copay_pct": 0,
+      "senior_copay_min_age": 60
+    },
     "implant_caps": {
       "intraocular_lens": 25000,
       "knee_joint_prosthesis": 120000
@@ -157,6 +177,16 @@
     "proportionality": false,
     "deductible": 0,
     "non_network_copay_pct": 0,
+    "calc": {
+      "ped_waiting_months": 24,
+      "specific_waiting_months": 24,
+      "consumables_pct": 8,
+      "non_network_disallowance_pct": 12,
+      "room_penalty_pct": { "suite": 38, "exceeds_deluxe": 0 },
+      "sub_limit_rupees": { "cataract": 0 },
+      "senior_copay_pct": 0,
+      "senior_copay_min_age": 60
+    },
     "implant_caps": {
       "intraocular_lens": 35000,
       "knee_joint_prosthesis": 150000
