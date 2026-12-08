@@ -38,6 +38,7 @@
 | 2026-09-30 | Frontend / UI Agent (Gemini 3.8 Flash) | **Removed Hover Violet Border on Features Page** | Removed `border-color: var(--purple)` from `.feature-card:hover` and `.card:hover`. When hovered, cards elevate and deepen their solid black drop shadow with zero color shift, preserving crisp black borders. Synchronized `generate_site.py` and deployed live to Vercel. | `index.html`, `generate_site.py`, `MEMORY.md` |
 | 2026-09-30 | Frontend / UI Agent (Gemini 3.8 Flash) | **Removed Dark Theme Toggle Mode** | Completely removed dark theme toggle button (`#theme-btn`), `.theme-toggle` styles, `body.dark` variables block, and `setupThemeToggle()` script logic. Added initialization cleanup ensuring any legacy dark mode classes or stored preferences in `localStorage` are cleared. Synchronized `generate_site.py` and deployed live to Vercel. | `index.html`, `generate_site.py`, `MEMORY.md` |
 | 2026-09-30 | Frontend / UI & DevOps Agent (Gemini 3.8 Flash) | **Removed Contact Section, Synced Generator, Git Committed & Pushed to Remote** | Completely removed the Contact section (`#view-contact`), navbar and mobile drawer links, `.contact-*` and `.social-badge-*` CSS, footer link, and form submit JS handler. Added safe fallback in `navigateTo()` for any legacy routing. Synchronized `generate_site.py` and executed `git push origin main` per explicit user instruction. Deployed live to Vercel production. | `index.html`, `generate_site.py`, `MEMORY.md` |
+| 2026-12-08 | QA / Security Agent (Grok 4.7) | **Security and product audit** | Code review of API auth, uploads, XSS, PII, money rules, and the static landing script. Found a SyntaxError that stops `index.html` JavaScript, unscoped document delete, fabricated upload success, and a global query history. No application code changed. | `docs/SECURITY_AUDIT.md`, `MEMORY.md` |
 
 ---
 
@@ -95,4 +96,14 @@
 - [ ] Connect real OCR PDF ingestion (Tesseract/PaddleOCR/IRDAI chunker) into FastAPI `/extract-policy` (Phase 4).
 - [ ] Embed pgVector embeddings into PostgreSQL policy clause retrieval (Phase 5).
 - [ ] Live external hospital tariff benchmarking integrations (Phase 6).
+
+### Security audit — 8 Dec 2026 (see `docs/SECURITY_AUDIT.md`):
+- [ ] Repair `index.html` `escapeJsInHtmlAttr` (newline inside the regex; the inline script does not parse). `generate_site.py` still has the valid function.
+- [ ] Scope document GET/DELETE and query history to the session. Block deletes of sample policy ids.
+- [ ] Escape file names, rejection reasons, and toast text. Stop writing them with `innerHTML`.
+- [ ] Stop fabricated upload success (“42 clauses” / “86 clauses”). Map API `document_id`.
+- [ ] Cap PDF pages and extracted text. Parse off the request thread. Rate-limit upload and query.
+- [ ] Move Star/Royal sub-limits and co-pay out of `rule_engine.py` into policy data. Bound `cost`.
+- [ ] Redact PII on stored clauses and citations, not only on embeddings.
+- [ ] Add the Vercel origin to CORS, security headers, and hide OpenAPI outside development.
 
